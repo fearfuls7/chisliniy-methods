@@ -6,6 +6,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from dataclasses import dataclass
+from decimal import Decimal, localcontext
 from math import ceil, inf, nextafter, sqrt
 
 RHO = (sqrt(5) - 1) / 2
@@ -64,6 +65,9 @@ def grid_nodes(a, b, eps):
 
 
 def grid(f, a, b, eps=None, budget=None):
+    if eps is not None and budget is None and a < b and eps > 0:
+        if grid_nodes(a, b, eps) + 2 > 100000:
+            return Result(None, None, (a, b), 0, 0, "превышен лимит", [])
     cache, history = start(f, a, b, eps, budget)
     if accurate(a, b, eps):
         return finish(f, a, b, cache, history, budget, "точность")
@@ -345,7 +349,7 @@ def main():
             "A": A, "B": B
         }
         rows.append(row)
-        if method == "grid" and eps and grid_nodes(a,b,eps)>100000:
+        if method == "grid" and eps and grid_nodes(a,b,eps) + 2 > 100000:
             row.update(reason="превышен лимит",nodes=grid_nodes(a,b,eps))
             return
         if method == "grid":
@@ -373,6 +377,21 @@ def main():
                         c,d = points
                         row.update(loss_c=c,loss_d=d,loss_fc=f(c),loss_fd=f(d))
                     break
+        if group == "scale":
+            power = 2 if key == "f3" else 4
+            with localcontext() as ctx:
+                ctx.prec = 80
+                for i, (_, _, _, (c, d), _, _) in enumerate(result.history, 1):
+                    dc = Decimal(str(c)) - Decimal("0.37")
+                    dd = Decimal(str(d)) - Decimal("0.37")
+                    exact_diff = Decimal(str(A)) * (dc ** power - dd ** power)
+                    fc = f(c)
+                    fd = f(d)
+                    if (exact_diff <= 0) != (fc <= fd):
+                        row.update(first_changed=i, changed_c=c, changed_d=d,
+                                   changed_fc=fc, changed_fd=fd,
+                                   exact_diff=str(exact_diff))
+                        break
         histories.write(json.dumps(dict(run=row, steps=result.history), ensure_ascii=False) + "\n")
         return result
 
@@ -406,13 +425,7 @@ def main():
     for key in ("f3","f5"):
         for A in (1e-12,1,1e12):
             for B in (0,1e16):
-                res = experiment("scale",key,"golden",1e-6,A=A,B=B)
-                orig = CASES[key][0]
-                for i,(_,_,_,(c,d),_,_) in enumerate(res.history,1):
-                    if (orig(c)<=orig(d)) != (A*orig(c)+B<=A*orig(d)+B):
-                        rows[-1].update(first_changed=i,changed_c=c,changed_d=d,
-                                        changed_fc=A*orig(c)+B,changed_fd=A*orig(d)+B)
-                        break
+                experiment("scale", key, "golden", 1e-6, A=A, B=B)
     for key in ("f3","f4","f5"):
         for eps in (1e-4,1e-6):
             for method in ("brent","golden"):
