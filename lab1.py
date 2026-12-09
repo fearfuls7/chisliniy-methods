@@ -20,11 +20,19 @@ def naive_power(a, y, b):
 
 
 def count_naive(a: int, b: int, c: int) -> int:
-    return sum(naive_power(a, y, b) == c for y in range(b))
+    total = 0
+    for y in range(b):
+        if naive_power(a, y, b) == c:
+            total += 1
+    return total
 
 
 def count_fastpow(a: int, b: int, c: int) -> int:
-    return sum(pow(a, y, b) == c for y in range(b))
+    total = 0
+    for y in range(b):
+        if pow(a, y, b) == c:
+            total += 1
+    return total
 
 
 def scan(a, b, c, selected=None):
@@ -42,15 +50,26 @@ def count_iter(a: int, b: int, c: int) -> int:
 
 
 def sample(b):
-    return {i * (b - 1) // (K - 1) for i in range(K)}
+    points = set()
+    for i in range(K):
+        points.add(i * (b - 1) // (K - 1))
+    return points
 
 
 def count_sp_naive(a: int, b: int, c: int) -> int:
-    return sum(naive_power(a, y, b) == c for y in sample(b))
+    total = 0
+    for y in sample(b):
+        if naive_power(a, y, b) == c:
+            total += 1
+    return total
 
 
 def count_sp_fastpow(a: int, b: int, c: int) -> int:
-    return sum(pow(a, y, b) == c for y in sample(b))
+    total = 0
+    for y in sample(b):
+        if pow(a, y, b) == c:
+            total += 1
+    return total
 
 
 def count_sp_iter(a: int, b: int, c: int) -> int:
@@ -81,12 +100,20 @@ def neighbours(a, b, c):
 
 
 def sensitivity(p, model):
-    base = model(*p)
-    for name, q in neighbours(*p):
-        denom = max(abs(v-u) / max(abs(u), 1) for u, v in zip(p, q))
-        if denom:
-            n = model(*q)
-            yield name, q, n, abs(n-base) / max(base, 1) / denom
+    a, b, c = p
+    initial = model(a, b, c)
+    rows = []
+    for name, point in neighbours(a, b, c):
+        new_a, new_b, new_c = point
+        change_a = abs(new_a - a) / max(abs(a), 1)
+        change_b = abs(new_b - b) / max(abs(b), 1)
+        change_c = abs(new_c - c) / max(abs(c), 1)
+        input_change = max(change_a, change_b, change_c)
+        if input_change > 0:
+            result = model(new_a, new_b, new_c)
+            output_change = abs(result - initial) / max(initial, 1)
+            rows.append((name, point, result, output_change / input_change))
+    return rows
 
 
 def table(name, header, rows):
@@ -129,8 +156,12 @@ def main():
         times.append(series)
         slopes.append(math.log(series[-1]/series[0]) / math.log(sizes[-1]/sizes[0]))
         plt.loglog(sizes, series, "o-", label=method.__name__)
-    plt.xlabel("Модуль b"); plt.ylabel("Время, с"); plt.legend()
-    plt.tight_layout(); plt.savefig(OUT / "time.png"); plt.close()
+    plt.xlabel("Модуль b")
+    plt.ylabel("Время, с")
+    plt.legend()
+    plt.tight_layout()
+    plt.savefig(OUT / "time.png")
+    plt.close()
     table("time", "b naive_s fastpow_s iter_s", zip(sizes, *times))
     hist = Counter()
     fractions = []
@@ -153,11 +184,15 @@ def main():
                                        (fractions,"changes","b","Доля точек с хотя бы одним изменением N")]:
         x,y = zip(*data)
         if name == "histogram":
-            plt.bar(x,y); plt.yscale("log")
+            plt.bar(x,y)
+            plt.yscale("log")
         else:
             plt.plot(x,y)
-        plt.xlabel(xlabel); plt.ylabel(ylabel); plt.tight_layout()
-        plt.savefig(OUT / (name+".png")); plt.close()
+        plt.xlabel(xlabel)
+        plt.ylabel(ylabel)
+        plt.tight_layout()
+        plt.savefig(OUT / (name+".png"))
+        plt.close()
         table(name, "x y", data)
     rows = []
     for b in (7,11,13,17):

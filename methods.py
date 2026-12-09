@@ -37,7 +37,13 @@ class Run:
         return self.cache[x]
 
     def allowed(self, points):
-        return self.budget is None or len(self.cache) + len(set(points)-self.cache.keys()) + 1 <= self.budget
+        if self.budget is None:
+            return True
+        needed = len(self.cache) + 1  # Одно вычисление оставляем для середины.
+        for x in set(points):
+            if x not in self.cache:
+                needed += 1
+        return needed <= self.budget
 
     def accurate(self):
         return self.eps is not None and self.b-self.a <= 2*self.eps
@@ -69,7 +75,10 @@ def grid(f,a,b,eps=None,budget=None):
         nodes = min(nodes,budget-1)
     intervals = nodes-1
     xs = [a] + [a+(b-a)*i/intervals for i in range(1,intervals)] + [b]
-    i = min(range(nodes),key=lambda i:run.value(xs[i]))
+    i = 0
+    for j in range(1, nodes):
+        if run.value(xs[j]) < run.value(xs[i]):
+            i = j
     left,right = xs[max(0,i-1)],xs[min(nodes-1,i+1)]
     run.step("сетка",xs,left,right)
     # Округление границ сетки иногда добавляет несколько ulp к теоретической длине.
@@ -77,62 +86,106 @@ def grid(f,a,b,eps=None,budget=None):
     return run.finish(reason)
 
 
-def sequential(f,a,b,eps=None,budget=None,method="golden",delta=None):
-    run = Run(f,a,b,eps,budget)
+def trial_stop(run, c, d):
+    if not run.a < c < d < run.b:
+        return "округление"
+    if not run.allowed((c, d)):
+        return "бюджет"
+    return None
+
+
+def dichotomy(f, a, b, eps=None, budget=None, delta=None):
+    run = Run(f, a, b, eps, budget)
     if run.accurate():
         return run.finish("точность")
-    if method == "dichotomy":
-        if delta is None:
-            delta = eps/2 if eps else (b-a)*1e-12
-        if not 0 < delta < b-a:
-            raise ValueError("δ — расстояние между пробами, 0 < δ < b−a")
-    elif method == "golden":
-        c,d = a+(1-RHO)*(b-a), a+RHO*(b-a)
-    elif method == "fibonacci":
-        fib = [0,1,1,2]
-        # Небольшой запас для последней разведённой пары.
-        while ((eps is None or (b-a)/fib[-1] >= 2*eps)
-               and (budget is None or len(fib)-1 < budget-2)):
-            fib.append(fib[-1]+fib[-2])
-        m = len(fib)-1
-        c,d = a+fib[m-2]/fib[m]*(b-a), a+fib[m-1]/fib[m]*(b-a)
-    else:
-        raise ValueError(method)
+    if delta is None:
+        delta = eps / 2 if eps else (b - a) * 1e-12
+    if not 0 < delta < b - a:
+        raise ValueError("Требуется 0 < δ < b−a")
     while not run.accurate():
-        a,b = run.a,run.b
-        if method == "dichotomy":
-            mid = (a+b)/2
-            c,d = mid-delta/2,mid+delta/2
-        final = method == "fibonacci" and m == 3
-        if final:
-            # Сохранённая проба в середине. Вторую отделяем на один float.
-            d = nextafter(c,b)
-        if not a < c < d < b:
-            return run.finish("округление")
-        if not run.allowed((c,d)):
-            return run.finish("бюджет")
-        left = run.value(c) <= run.value(d)
-        run.step(method,(c,d),a if left else c,d if left else b)
+        mid = (run.a + run.b) / 2
+        c = mid - delta / 2
+        d = mid + delta / 2
+        reason = trial_stop(run, c, d)
+        if reason:
+            return run.finish(reason)
+        if run.value(c) <= run.value(d):
+            run.step("dichotomy", (c, d), run.a, d)
+        else:
+            run.step("dichotomy", (c, d), c, run.b)
+    return run.finish("точность")
+
+
+def golden(f, a, b, eps=None, budget=None):
+    run = Run(f, a, b, eps, budget)
+    ratio = 1 - RHO
+    c = a + ratio * (b - a)
+    d = a + RHO * (b - a)
+    while not run.accurate():
+        reason = trial_stop(run, c, d)
+        if reason:
+            return run.finish(reason)
+        if run.value(c) <= run.value(d):
+            run.step("golden", (c, d), run.a, d)
+            d = c  # Старая левая проба становится правой.
+            c = run.a + ratio * (run.b - run.a)
+        else:
+            run.step("golden", (c, d), c, run.b)
+            c = d
+            d = run.b - ratio * (run.b - run.a)
+    return run.finish("точность")
+
+
+def fibonacci(f, a, b, eps=None, budget=None):
+    run = Run(f, a, b, eps, budget)
+    numbers = [0, 1, 1, 2]
+    m = 3
+    while eps is None or (b - a) / numbers[m] >= 2 * eps:
+        if budget is not None and m >= budget - 2:
+            break
+        numbers.append(numbers[m] + numbers[m - 1])
+        m += 1
+    c = a + numbers[m - 2] / numbers[m] * (b - a)
+    d = a + numbers[m - 1] / numbers[m] * (b - a)
+
+    while not run.accurate():
+        if m == 3:
+            # По формуле пробы совпадают. Берём ближайшее число справа.
+            d = nextafter(c, run.b)
+        reason = trial_stop(run, c, d)
+        if reason:
+            return run.finish(reason)
+        left_half = run.value(c) <= run.value(d)
+        if left_half:
+            run.step("fibonacci", (c, d), run.a, d)
+            saved = c
+        else:
+            run.step("fibonacci", (c, d), c, run.b)
+            saved = d
         if run.accurate():
             break
-        if final:
+        if m == 3:
             return run.finish("бюджет" if budget is not None else "округление")
-        a,b = run.a,run.b
-        if method == "fibonacci":
-            m -= 1
-            if m == 3:
-                c = c if left else d
-                continue
-            ratio = fib[m-2]/fib[m]
-        elif method == "golden":
-            ratio = 1-RHO
+        m -= 1
+        if m == 3:
+            c = saved
         else:
-            continue
-        if left:
-            c,d = a+ratio*(b-a),c
-        else:
-            c,d = d,b-ratio*(b-a)
+            offset = numbers[m - 2] / numbers[m] * (run.b - run.a)
+            if left_half:
+                c, d = run.a + offset, saved
+            else:
+                c, d = saved, run.b - offset
     return run.finish("точность")
+
+
+def sequential(f, a, b, eps=None, budget=None, method="golden", delta=None):
+    if method == "dichotomy":
+        return dichotomy(f, a, b, eps, budget, delta)
+    if method == "golden":
+        return golden(f, a, b, eps, budget)
+    if method == "fibonacci":
+        return fibonacci(f, a, b, eps, budget)
+    raise ValueError(method)
 
 
 def brent(f,a,b,eps):
@@ -171,14 +224,17 @@ def brent(f,a,b,eps):
                 b = x
             else:
                 a = x
-            v,fv,w,fw,x,fx = w,fw,x,fx,u,fu
+            v, fv = w, fw
+            w, fw = x, fx
+            x, fx = u, fu
         else:
             if u < x:
                 a = u
             else:
                 b = u
             if fu <= fw or w == x:
-                v,fv,w,fw = w,fw,u,fu
+                v, fv = w, fw
+                w, fw = u, fu
             elif fu <= fv or v in (x,w):
                 v,fv = u,fu
         run.step(kind,(u,),a,b)

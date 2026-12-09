@@ -10,23 +10,66 @@ from methods import brent, grid, grid_nodes, sequential
 
 OUT = Path(__file__).resolve().parent / "lab2" / "results"
 C, R = 0.37, 0.4
+
+
+def f1(x):
+    return x
+
+
+def f2(x):
+    return -x
+
+
+def f3(x):
+    return (x - C) ** 2
+
+
+def f4(x):
+    return abs(x - C)
+
+
+def f5(x):
+    return (x - C) ** 4
+
+
+def f6(x):
+    return max(abs(x - C) - R, 0) ** 2
+
+
+def constant(x):
+    return 1
+
+
+def boundary(x):
+    return (x - 2) ** 2
+
+
+def g(x):
+    return min((x - 1.2) ** 2, (x + 0.8) ** 2 + 0.15)
+
+
+# Функция, левый и правый края множества минимумов, значение минимума.
 CASES = {
-    "f1": (lambda x:x, -2, -2, -2),
-    "f2": (lambda x:-x, 2, 2, -2),
-    "f3": (lambda x:(x-C)**2, C,C,0),
-    "f4": (lambda x:abs(x-C), C,C,0),
-    "f5": (lambda x:(x-C)**4, C,C,0),
-    "f6": (lambda x:max(abs(x-C)-R,0)**2, C-R,C+R,0),
-    "constant": (lambda x:1,-2,2,1),
-    "boundary": (lambda x:(x-2)**2,2,2,0),
-    "g": (lambda x:min((x-1.2)**2,(x+0.8)**2+0.15),1.2,1.2,0),
+    'f1': (f1, -2, -2, -2),
+    'f2': (f2, 2, 2, -2),
+    'f3': (f3, C, C, 0),
+    'f4': (f4, C, C, 0),
+    'f5': (f5, C, C, 0),
+    'f6': (f6, C - R, C + R, 0),
+    'constant': (constant, -2, 2, 1),
+    'boundary': (boundary, 2, 2, 0),
+    'g': (g, 1.2, 1.2, 0),
 }
 METHODS = ("grid","dichotomy","golden","fibonacci")
 
 
 def save_plot(name,xlabel,ylabel):
-    plt.xlabel(xlabel); plt.ylabel(ylabel); plt.legend(fontsize=8)
-    plt.tight_layout(); plt.savefig(OUT / (name+".png")); plt.close()
+    plt.xlabel(xlabel)
+    plt.ylabel(ylabel)
+    plt.legend(fontsize=8)
+    plt.tight_layout()
+    plt.savefig(OUT / (name+".png"))
+    plt.close()
 
 
 def main():
@@ -67,7 +110,7 @@ def main():
         histories.write(json.dumps(dict(run=row,steps=result.history),ensure_ascii=False)+"\n")
         return result
 
-    for key in list(CASES)[:6]:
+    for key in ("f1", "f2", "f3", "f4", "f5", "f6"):
         for eps in (1e-2,1e-4,1e-6):
             for method in METHODS:
                 experiment("accuracy",key,method,eps)
@@ -115,7 +158,8 @@ def main():
                           and r["function"]==key and y in r]
                 plt.plot([r[x] for r in subset],[r[y] for r in subset],"o-",label=method)
             if x=="eps":
-                plt.xscale("log"); plt.gca().invert_xaxis()
+                plt.xscale("log")
+                plt.gca().invert_xaxis()
             plt.yscale("symlog",linthresh=1e-10)
             save_plot(f"{key}_{x}_{y}",x,y)
     histories.close()
