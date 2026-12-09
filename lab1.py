@@ -138,12 +138,13 @@ def main():
         vals = [method(*p) for method in methods]
         ys = [y for y in range(p[1]) if pow(p[0], y, p[1]) == p[2]]
         assert vals == [len(ys)] * 3
+        print(p, "N =", vals[0], "y =", ys)
         checks.append((*p, expected, *vals, str(ys)))
     table("checks", "a b c условие naive fastpow iter y", checks)
     sizes = [100, 300, 1000, 3000, 10000]
     times = []
     slopes = []
-    for method in methods:
+    for method, label in zip(methods, ("Naive", "Fastpow", "Iter")):
         series = []
         for b in sizes:
             measurements = []
@@ -153,12 +154,14 @@ def main():
             series.append(statistics.median(measurements))
         times.append(series)
         slopes.append(math.log(series[-1]/series[0]) / math.log(sizes[-1]/sizes[0]))
-        plt.loglog(sizes, series, "o-", label=method.__name__)
-    plt.xlabel("Модуль b")
-    plt.ylabel("Время, с")
+        plt.loglog(sizes, series, "o-", label=label)
+    plt.xlabel("b")
+    plt.ylabel("Время (с)")
+    plt.title("Время выполнения алгоритмов")
+    plt.grid(True)
     plt.legend()
     plt.tight_layout()
-    plt.savefig(OUT / "time.png")
+    plt.savefig(OUT / "time.png", dpi=160)
     plt.close()
     table("time", "b naive_s fastpow_s iter_s", zip(sizes, *times))
     hist = Counter()
@@ -179,18 +182,20 @@ def main():
                 if b >= 3 and kappa == 0 and stable is None:
                     stable = p
         fractions.append((b, changed / b**2))
-    for data, name, xlabel, ylabel in [(sorted(hist.items()), "histogram","N","Число точек"),
-                                       (fractions,"changes","b","Доля точек с хотя бы одним изменением N")]:
+    for data, name, xlabel, ylabel in [(sorted(hist.items()), "histogram","Количество решений N","Число троек (a,b,c)"),
+                                       (fractions,"changes","b","Доля точек с изменением N")]:
         x,y = zip(*data)
         if name == "histogram":
-            plt.bar(x,y)
-            plt.yscale("log")
+            plt.bar(x, y, width=1)
+            plt.title("Распределение количества решений при b ≤ 50")
         else:
-            plt.plot(x,y)
+            plt.plot(x, y)
+            plt.title("Доля чувствительных точек")
+            plt.grid(True)
         plt.xlabel(xlabel)
         plt.ylabel(ylabel)
         plt.tight_layout()
-        plt.savefig(OUT / (name+".png"))
+        plt.savefig(OUT / (name + ".png"), dpi=160)
         plt.close()
         table(name, "x y", data)
     rows = []
@@ -208,29 +213,37 @@ def main():
         for label,q,n,s in sensitivity(p, full):
             conditions.append((*p,full(*p),label,*q,n,s))
     table("conditions", "a b c N шаг a2 b2 c2 N2 S", conditions)
+    maxima = []
+    for p in points:
+        label, q, n, kappa = max(sensitivity(p, full), key=lambda row: row[-1])
+        maxima.append((*p, full(*p), label, n, kappa))
+    table("condition_maxima", "a b c N шаг N2 kappa", maxima)
     sparse = (count_sp_naive, count_sp_fastpow, count_sp_iter)
     checks = []
-    for p in [(0,7,0),(2,499,1),(3,1000,1),(5,10000,5),(2,100000,1),(3,100000,3)]:
+    for p in [(0,7,0),(2,499,1),(3,1000,1),(5,10000,5),(2,100000,1),(3,100000,3), (2,7,4), (3,11,1), (2,1000,1), (3,10000,2)]:
         vals = [method(*p) for method in sparse]
         assert len(set(vals)) == 1
         checks.append((*p,*vals))
+        print("Разреженная модель:", p, "N =", vals[0])
     table("sparse_checks", "a b c naive fastpow iter", checks)
     timing = []
     signal.signal(signal.SIGALRM, timeout_handler)
     for method in sparse:
         last = None
+        timed_out = False
         for b in (10**3,10**5,10**7,10**9,10**12,10**15):
             scale = math.log2(b) if method is count_sp_fastpow else b
             estimate = last[1] * scale / last[0] if last else 0
             status = "не выполнять (оценка)"
             seconds = estimate
-            if estimate <= 60:
+            if estimate <= 60 and not timed_out:
                 signal.setitimer(signal.ITIMER_REAL, 60)
                 try:
                     seconds, _ = benchmark(method,(2,b,1))
                     last = scale,seconds
                     status = "замер"
                 except TimeoutError:
+                    timed_out = True
                     seconds = max(60,estimate)
                     status = "не выполнять (тайм-аут; нижняя граница)"
                 finally:
@@ -243,9 +256,15 @@ def main():
         for label,q,n,s in sensitivity(p,count_sp_fastpow):
             sparse_k.append((*p,count_sp_fastpow(*p),label,*q,n,s))
     table("sparse_conditions", "a b c N шаг a2 b2 c2 N2 S", sparse_k)
+    counterexamples = []
+    for a in (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10**12 - 1):
+        n = count_sp_fastpow(a, 10**12, 1)
+        counterexamples.append((a, 10**12, 1, n))
+        print("a =", a, "N =", n)
+    table("counterexamples", "a b c N", counterexamples)
     print("Наклоны:", slopes, "Замедление:",times[0][-1]/times[2][-1],
           "Оценка для 100000 (с):",100*times[0][-1])
-    print("N=0:",hist[0],"N>=2:",sum(v for n,v in hist.items() if n>=2),
+    print("N=0:",hist[0],"N=1:",hist[1],"N>=2:",sum(v for n,v in hist.items() if n>=2),
           "Максимум:",maximum,"Устойчивая точка:",stable)
 
 
