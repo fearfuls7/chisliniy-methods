@@ -17,7 +17,7 @@ def naive_power(a, y, b):
     return residue
 
 
-def count_naive(a, b, c):
+def count_naive(a: int, b: int, c: int) -> int:
     total = 0
     for y in range(b):
         if naive_power(a, y, b) == c:
@@ -25,7 +25,7 @@ def count_naive(a, b, c):
     return total
 
 
-def count_fastpow(a, b, c):
+def count_fastpow(a: int, b: int, c: int) -> int:
     total = 0
     for y in range(b):
         if pow(a, y, b) == c:
@@ -33,7 +33,7 @@ def count_fastpow(a, b, c):
     return total
 
 
-def count_iter(a, b, c):
+def count_iter(a: int, b: int, c: int) -> int:
     count = 0
     residue = 1
     for y in range(b):
@@ -50,7 +50,7 @@ def sample(b):
     return points
 
 
-def count_sp_naive(a, b, c):
+def count_sp_naive(a: int, b: int, c: int) -> int:
     total = 0
     for y in sample(b):
         if naive_power(a, y, b) == c:
@@ -58,7 +58,7 @@ def count_sp_naive(a, b, c):
     return total
 
 
-def count_sp_fastpow(a, b, c):
+def count_sp_fastpow(a: int, b: int, c: int) -> int:
     total = 0
     for y in sample(b):
         if pow(a, y, b) == c:
@@ -66,7 +66,7 @@ def count_sp_fastpow(a, b, c):
     return total
 
 
-def count_sp_iter(a, b, c):
+def count_sp_iter(a: int, b: int, c: int) -> int:
     points = sample(b)
     count = 0
     residue = 1
