@@ -315,15 +315,18 @@ CASES = {
     'boundary': (boundary, 2, 2, 0),
     'g': (g, 1.2, 1.2, 0),
 }
-METHODS = ("grid","dichotomy","golden","fibonacci")
+METHODS = ("grid", "dichotomy", "golden", "fibonacci")
+LABELS = {"grid": "Сетка", "dichotomy": "Дихотомия",
+          "golden": "Золотое", "fibonacci": "Фибоначчи"}
 
 
 def save_plot(name,xlabel,ylabel):
     plt.xlabel(xlabel)
     plt.ylabel(ylabel)
     plt.legend(fontsize=8)
+    plt.grid(True)
     plt.tight_layout()
-    plt.savefig(OUT / (name+".png"))
+    plt.savefig(OUT / (name + ".png"), dpi=160)
     plt.close()
 
 
@@ -370,7 +373,7 @@ def main():
                         c,d = points
                         row.update(loss_c=c,loss_d=d,loss_fc=f(c),loss_fd=f(d))
                     break
-        histories.write(json.dumps(dict(run=row,steps=result.history),ensure_ascii=False)+"\n")
+        histories.write(json.dumps(dict(run=row, steps=result.history), ensure_ascii=False) + "\n")
         return result
 
     for key in ("f1", "f2", "f3", "f4", "f5", "f6"):
@@ -384,12 +387,22 @@ def main():
         for n in (10,20,40):
             for method in METHODS:
                 experiment("budget",key,method,budget=n)
-    for a in (-2,0.5):
+    for a in (-2, 0.5):
+        results = {}
         for method in METHODS:
-            experiment("two_wells","g",method,1e-4,a=a)
-        xs = [a+(2-a)*i/1000 for i in range(1001)]
-        plt.plot(xs,[CASES["g"][0](x) for x in xs],label="g(x)")
-        save_plot("g_"+str(a),"x","g(x)")
+            results[method] = experiment("two_wells", "g", method, 1e-4, a=a)
+        xs = [a + (2 - a) * i / 1000 for i in range(1001)]
+        plt.plot(xs, [g(x) for x in xs], label="g(x)")
+        save_plot("g_" + str(a), "x", "g(x)")
+        for method in METHODS[1:]:
+            left = [a]
+            right = [2]
+            for step in results[method].history:
+                left.append(step[-2])
+                right.append(step[-1])
+            plt.plot(range(len(left)), left, ".-", label=LABELS[method] + " a")
+            plt.plot(range(len(right)), right, ".-", label=LABELS[method] + " b")
+        save_plot("bounds_" + str(a), "Шаг", "Граница")
     for key in ("f3","f5"):
         for A in (1e-12,1,1e12):
             for B in (0,1e16):
@@ -417,10 +430,11 @@ def main():
                 ys = []
                 for i in range(1, len(lengths)):
                     ys.append(lengths[i] / lengths[i - 1])
-            plt.plot(range(len(ys)),ys,".-",label=method)
+            plt.plot(range(1 if ratio else 0, len(ys) + (1 if ratio else 0)), ys, ".-", label=LABELS[method])
         if not ratio:
             plt.yscale("log")
-        save_plot("ratios" if ratio else "lengths","k","L(k+1)/L(k)" if ratio else "L(k)")
+        save_plot("ratios" if ratio else "lengths", "Шаг",
+                  "Коэффициент сокращения" if ratio else "Длина интервала")
     for key in ("f3","f6"):
         for group,x,y in [("accuracy","eps","nf"),("budget","nf","L"),
                           ("budget","nf","Ex"),("budget","nf","Ef")]:
@@ -429,15 +443,24 @@ def main():
                 ys = []
                 for row in rows:
                     if row["group"] == group and row["method"] == method:
-                        if row["function"] == key and y in row:
+                        if row["function"] != key:
+                            continue
+                        if y in row:
                             xs.append(row[x])
                             ys.append(row[y])
-                plt.plot(xs, ys, "o-", label=method)
-            if x=="eps":
+                        elif group == "accuracy" and "nodes" in row:
+                            xs.append(row[x])
+                            ys.append(row["nodes"])
+                plt.plot(xs, ys, "o-", label=LABELS[method])
+            if x == "eps":
                 plt.xscale("log")
-                plt.gca().invert_xaxis()
-            plt.yscale("symlog",linthresh=1e-10)
-            save_plot(f"{key}_{x}_{y}",x,y)
+                plt.yscale("log")
+            elif key == "f6" and y in ("Ex", "Ef"):
+                plt.yscale("symlog", linthresh=1e-14)
+            else:
+                plt.yscale("log")
+            ylabel = {"nf": "Nf", "L": "Длина", "Ex": "Ошибка точки", "Ef": "Ошибка значения"}
+            save_plot(f"{key}_{x}_{y}", "Точность" if x == "eps" else "Nf", ylabel[y])
     histories.close()
     fields = []
     for row in rows:
