@@ -1,11 +1,9 @@
-"""Число решений показательного сравнения. Запуск: python3 lab1.py"""
 import csv
 import math
 import signal
 import statistics
 import time
 from collections import Counter
-from functools import lru_cache
 from pathlib import Path
 
 OUT = Path(__file__).resolve().parent / "lab1" / "results"
@@ -19,7 +17,7 @@ def naive_power(a, y, b):
     return residue
 
 
-def count_naive(a: int, b: int, c: int) -> int:
+def count_naive(a, b, c):
     total = 0
     for y in range(b):
         if naive_power(a, y, b) == c:
@@ -27,7 +25,7 @@ def count_naive(a: int, b: int, c: int) -> int:
     return total
 
 
-def count_fastpow(a: int, b: int, c: int) -> int:
+def count_fastpow(a, b, c):
     total = 0
     for y in range(b):
         if pow(a, y, b) == c:
@@ -35,18 +33,14 @@ def count_fastpow(a: int, b: int, c: int) -> int:
     return total
 
 
-def scan(a, b, c, selected=None):
+def count_iter(a, b, c):
+    count = 0
     residue = 1
-    total = 0
     for y in range(b):
-        if residue == c and (selected is None or y in selected):
-            total += 1
+        if residue == c:
+            count += 1
         residue = residue * a % b
-    return total
-
-
-def count_iter(a: int, b: int, c: int) -> int:
-    return scan(a, b, c)
+    return count
 
 
 def sample(b):
@@ -56,7 +50,7 @@ def sample(b):
     return points
 
 
-def count_sp_naive(a: int, b: int, c: int) -> int:
+def count_sp_naive(a, b, c):
     total = 0
     for y in sample(b):
         if naive_power(a, y, b) == c:
@@ -64,7 +58,7 @@ def count_sp_naive(a: int, b: int, c: int) -> int:
     return total
 
 
-def count_sp_fastpow(a: int, b: int, c: int) -> int:
+def count_sp_fastpow(a, b, c):
     total = 0
     for y in sample(b):
         if pow(a, y, b) == c:
@@ -72,31 +66,30 @@ def count_sp_fastpow(a: int, b: int, c: int) -> int:
     return total
 
 
-def count_sp_iter(a: int, b: int, c: int) -> int:
-    return scan(a, b, c, sample(b))
-
-
-@lru_cache(None)
-def distribution(a, b):
-    counts = [0] * b
+def count_sp_iter(a, b, c):
+    points = sample(b)
+    count = 0
     residue = 1
-    for _ in range(b):
-        counts[residue] += 1
+    for y in range(b):
+        if y in points and residue == c:
+            count += 1
         residue = residue * a % b
-    return counts
+    return count
 
 
 def full(a, b, c):
-    return distribution(a, b)[c]
+    return count_iter(a, b, c)
 
 
 def neighbours(a, b, c):
+    points = []
     for change in (-1, 1):
-        yield f"a{change:+}", ((a + change) % b, b, c)
-        yield f"c{change:+}", (a, b, (c + change) % b)
+        points.append((f"a{change:+}", ((a + change) % b, b, c)))
+        points.append((f"c{change:+}", (a, b, (c + change) % b)))
         m = b + change
         if m >= 2:
-            yield f"b{change:+}", (a % m, m, c % m)
+            points.append((f"b{change:+}", (a % m, m, c % m)))
+    return points
 
 
 def sensitivity(p, model):
@@ -151,8 +144,13 @@ def main():
     times = []
     slopes = []
     for method in methods:
-        series = [statistics.median(benchmark(method, (2,b,1))[0] for _ in range(3))
-                  for b in sizes]
+        series = []
+        for b in sizes:
+            measurements = []
+            for i in range(3):
+                seconds, result = benchmark(method, (2, b, 1))
+                measurements.append(seconds)
+            series.append(statistics.median(measurements))
         times.append(series)
         slopes.append(math.log(series[-1]/series[0]) / math.log(sizes[-1]/sizes[0]))
         plt.loglog(sizes, series, "o-", label=method.__name__)
@@ -174,7 +172,8 @@ def main():
                 p = a,b,c
                 hist[full(*p)] += 1
                 kappa = max(row[-1] for row in sensitivity(p, full))
-                changed += kappa > 0
+                if kappa > 0:
+                    changed += 1
                 if kappa > maximum[0]:
                     maximum = kappa, p
                 if b >= 3 and kappa == 0 and stable is None:
@@ -198,7 +197,10 @@ def main():
     for b in (7,11,13,17):
         for a in (2,3,5):
             for c in range(b):
-                rows.append((a,b,c,full(a,b,c),*[full(*q) for _,q in neighbours(a,b,c)]))
+                values = [a, b, c, full(a, b, c)]
+                for label, point in neighbours(a, b, c):
+                    values.append(full(*point))
+                rows.append(values)
     table("perturbations", "a b c N a-1 c-1 b-1 a+1 c+1 b+1", rows)
     points = [(2,7,c) for c in range(7)] + [(3,11,1),(5,13,2),(2,17,1)]
     conditions = []
@@ -214,7 +216,6 @@ def main():
         checks.append((*p,*vals))
     table("sparse_checks", "a b c naive fastpow iter", checks)
     timing = []
-    # SIGALRM is available on macOS/Linux. The estimate also avoids huge scans.
     signal.signal(signal.SIGALRM, timeout_handler)
     for method in sparse:
         last = None
